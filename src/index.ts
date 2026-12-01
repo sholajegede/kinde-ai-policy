@@ -1,5 +1,5 @@
 export { createAiPolicy } from "./engine.js";
-export type { AiPolicyEngine, AiPolicyOptions, DecideInput, DecideRequest, Explanation, Prepared, Reservation, ReserveCall, Settlement } from "./engine.js";
+export type { AiPolicyEngine, AiPolicyOptions, DecideInput, DelegatedUser, DecideRequest, Explanation, Prepared, Reservation, ReserveCall, Settlement } from "./engine.js";
 export { definePolicy, validatePolicy } from "./policy.js";
 export { principalFromClaims } from "./principal.js";
 export { createVerifier, type TokenVerifier, type VerifierOptions } from "./verify.js";

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- An AI agent can act for a signed-in user with `decide({ token: agentToken, actingFor: { token: userToken } })`. Both tokens are verified. The agent works inside the user's plan, with the models both may use, the lower of the two output limits, and every budget of both, so each call is charged to the user, the agent and the organization.
+- An agent app tied to one organization can only act for users signed in to that organization. One that is not tied to an organization works in the user's organization.
+- Add `actForUsers` to agent policies, to stop an agent acting for users, and the `invalid_delegation` denial (403).
+- An allowed decision for an agent acting for a user has `actingFor`, and its attribution names both the user and the agent.
+
 ## 0.6.0
 
 - Add `redisStore()` in `kinde-ai-policy/stores/redis`, which keeps budgets in Redis so every server counts against the same limits. It takes an ioredis or node-redis client, or a `send` function for any other client.

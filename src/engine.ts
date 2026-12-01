@@ -35,7 +35,19 @@ export interface AiPolicyOptions {
   now?: () => Date;
 }
 
+export interface DelegatedUser {
+  /** The user's Kinde access token. It is verified, so the user must have signed in. */
+  token?: string | null;
+  /** The user's claims, when your framework already verified their token. */
+  claims?: Record<string, unknown>;
+}
+
 export interface DecideInput {
+  /**
+   * The user an AI agent is acting for. Pass the agent's M2M token as `token` and the user here.
+   * The decision gives the models both may use, the lower of each limit, and every budget of both.
+   */
+  actingFor?: DelegatedUser;
   /** A Kinde access token. It is verified before use. */
   token?: string | null;
   /** Claims your framework already verified. Pass the token too when the policy reads Kinde billing. */
@@ -107,6 +119,7 @@ const STATUS: Record<DenialReason, Denied["status"]> = {
   no_plan: 402,
   budget_exhausted: 429,
   entitlements_unavailable: 503,
+  invalid_delegation: 403,
 };
 
 const PERIOD_WORD: Record<Period, string> = { day: "daily", week: "weekly", month: "monthly" };
@@ -190,7 +203,7 @@ export function createAiPolicy(options: AiPolicyOptions): AiPolicyEngine {
         return deny("unauthenticated", `The access token is not valid: ${(error as Error).message}`);
       }
       steps.push("Verified the access token.");
-    } else steps.push("Used claims that the caller verified.");
+    } else steps.push((input as { verified?: boolean }).verified ? "Verified the access token." : "Used claims that the caller verified.");
     try {
       return principalFromClaims(claims);
     } catch (error) {
@@ -225,7 +238,86 @@ export function createAiPolicy(options: AiPolicyOptions): AiPolicyEngine {
     return policy.plan.fallback;
   }
 
+  async function claimsOf(input: DelegatedUser): Promise<{ claims: Record<string, unknown>; verified: boolean } | Denied> {
+    if (input.claims) return { claims: input.claims, verified: false };
+    if (!input.token) return deny("unauthenticated", "No access token was sent.");
+    if (!verify) throw new PolicyConfigError(["pass issuer and audience, or verify, to check tokens"]);
+    try {
+      return { claims: await verify(input.token), verified: true };
+    } catch (error) {
+      return deny("unauthenticated", `The access token is not valid: ${(error as Error).message}`);
+    }
+  }
+
+  /** An agent acting for a user: both are resolved, then the agent gets what both may use. */
+  async function resolveDelegated(input: DecideInput, request: DecideRequest): Promise<Explanation> {
+    const steps: string[] = [];
+    const finish = (decision: Decision): Explanation => {
+      steps.push(decision.allowed ? `Allowed ${decision.model} for agent ${decision.principal.subject} acting for ${decision.actingFor!.subject}.` : `Denied (${decision.reason}): ${decision.detail}`);
+      return { decision, steps };
+    };
+    const reject = (detail: string) => finish(deny("invalid_delegation", detail));
+
+    const agentClaims = await claimsOf({ ...(input.token !== undefined ? { token: input.token } : {}), ...(input.claims ? { claims: input.claims } : {}) });
+    if ("allowed" in agentClaims) return finish({ ...agentClaims, detail: `Agent: ${agentClaims.detail}` });
+    const userClaims = await claimsOf(input.actingFor!);
+    if ("allowed" in userClaims) return finish({ ...userClaims, detail: `User: ${userClaims.detail}` });
+
+    let agent: Principal;
+    let user: Principal;
+    try {
+      agent = principalFromClaims(agentClaims.claims);
+      user = principalFromClaims(userClaims.claims);
+    } catch (error) {
+      return finish(deny("unauthenticated", (error as Error).message));
+    }
+    if (agent.type !== "machine") return reject("Only an M2M token can act for a user. Pass the agent's token as token and the user in actingFor.");
+    if (user.type !== "user") return reject("actingFor must be a user's token, not an M2M token.");
+    if (!policy.agents) return finish(deny("agent_not_allowed", "This policy does not allow M2M tokens. Add an agents section to allow them."));
+    const agentPolicy: AgentPolicy = { ...policy.agents.default, ...policy.agents.clients?.[agent.subject] };
+    if (agentPolicy.actForUsers === false) return reject(`Agent ${agent.subject} may not act for users.`);
+    if (agent.orgCode && user.orgCode !== agent.orgCode)
+      return reject(`Agent ${agent.subject} belongs to ${agent.orgCode}, and the user is signed in to ${user.orgCode ?? "no organization"}.`);
+    steps.push(`Agent ${agent.subject} is acting for user ${user.subject}${user.orgCode ? ` in ${user.orgCode}` : ""}.`);
+
+    // An agent app that is not scoped to one organization works in the user's organization.
+    const agentInput = { claims: agent.orgCode || !user.orgCode ? agentClaims.claims : { ...agentClaims.claims, org_code: user.orgCode }, verified: agentClaims.verified };
+    const userInput = { claims: userClaims.claims, verified: userClaims.verified, ...(input.actingFor!.token ? { token: input.actingFor!.token } : {}) };
+    const u = await resolve(userInput as DecideInput);
+    steps.push(...u.steps.map((s) => `User: ${s}`));
+    if (!u.decision.allowed) return finish({ ...u.decision, detail: `User: ${u.decision.detail}` });
+    const a = await resolve({ ...agentInput, plan: u.decision.plan } as DecideInput);
+    steps.push(...a.steps.map((s) => `Agent: ${s}`));
+    if (!a.decision.allowed) return finish({ ...a.decision, detail: `Agent: ${a.decision.detail}` });
+    const ad = a.decision;
+    const ud = u.decision;
+
+    const models = ud.models.filter((m) => ad.models.includes(m));
+    if (models.length === 0) return finish(deny("model_not_allowed", `Agent ${agent.subject} and user ${user.subject} share no model. Agent: ${ad.models.join(", ")}. User: ${ud.models.join(", ")}.`));
+    const model = request.model ?? models[0]!;
+    if (!models.includes(model)) return finish(deny("model_not_allowed", `${model} is not allowed for both the agent and the user. Allowed for both: ${models.join(", ")}.`));
+    let maxOutputTokens = Math.min(ad.maxOutputTokens, ud.maxOutputTokens);
+    if (request.maxOutputTokens !== undefined && request.maxOutputTokens > 0) maxOutputTokens = Math.min(maxOutputTokens, request.maxOutputTokens);
+    const fallbacks = [...ud.fallbacks, ...ad.fallbacks].filter((f, i, all) => f !== model && models.includes(f) && all.indexOf(f) === i);
+    const budgets = [...ud.budgets, ...ad.budgets].filter((b, i, all) => all.findIndex((x) => x.key === b.key) === i);
+    steps.push(`Both may use ${models.join(", ")}, with up to ${maxOutputTokens} output tokens, charged to ${budgets.length} budget${budgets.length === 1 ? "" : "s"}.`);
+
+    return finish({
+      allowed: true,
+      principal: ad.principal,
+      actingFor: { subject: user.subject, orgCode: user.orgCode },
+      plan: ud.plan,
+      model,
+      models,
+      fallbacks,
+      maxOutputTokens,
+      budgets,
+      attribution: { plan: ud.plan, ...(user.orgCode ? { org: user.orgCode } : {}), user: user.subject, agent: agent.subject },
+    });
+  }
+
   async function resolve(input: DecideInput, request: DecideRequest = {}): Promise<Explanation> {
+    if (input.actingFor) return resolveDelegated(input, request);
     const steps: string[] = [];
     const done = (decision: Decision): Explanation => {
       steps.push(decision.allowed ? `Allowed ${decision.model} on plan "${decision.plan}".` : `Denied (${decision.reason}): ${decision.detail}`);
@@ -252,7 +344,10 @@ export function createAiPolicy(options: AiPolicyOptions): AiPolicyEngine {
       }
     }
 
-    const plan = pickPlan(principal, billing, steps);
+    // An agent acting for a user works inside the user's plan.
+    const forced = (input as { plan?: string }).plan;
+    if (forced) steps.push(`Plan "${forced}" is the user's plan.`);
+    const plan = forced ?? pickPlan(principal, billing, steps);
     if (!plan) return done(deny("no_plan", "No plan applies to this caller."));
     const planPolicy = policy.plans[plan]!;
 

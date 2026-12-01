@@ -41,6 +41,8 @@ export interface Grant {
 }
 
 export interface AgentPolicy {
+  /** Lets the agent act for a signed-in user, with `decide({ token, actingFor })`. Defaults to true. */
+  actForUsers?: boolean;
   /** Limits the agent to these models, within its organization's plan. */
   models?: string[];
   maxOutputTokens?: number;
@@ -100,6 +102,8 @@ export interface Attribution {
 export interface Allowed {
   allowed: true;
   principal: { type: "user" | "machine"; subject: string; orgCode: string | null };
+  /** The user an agent is acting for, when the decision came from `decide({ token, actingFor })`. */
+  actingFor?: { subject: string; orgCode: string | null };
   plan: string;
   model: string;
   models: string[];
@@ -116,7 +120,8 @@ export type DenialReason =
   | "no_plan"
   | "model_not_allowed"
   | "budget_exhausted"
-  | "entitlements_unavailable";
+  | "entitlements_unavailable"
+  | "invalid_delegation";
 
 export interface Denied {
   allowed: false;

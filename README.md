@@ -264,6 +264,22 @@ agents: {
 
 An agent gets the plan's models narrowed to its own `models`, the lower of the two output limits, its organization's budgets and its own agent budgets. User budgets do not apply to agents. A client listed in `clients` uses those fields over `default`.
 
+### An agent acting for a user
+
+When an agent works on a signed-in user's behalf, pass the agent's M2M token as `token` and the user's access token in `actingFor`:
+
+```ts
+const decision = await ai.decide({ token: agentToken, actingFor: { token: userAccessToken } });
+```
+
+Both tokens are verified, so the user must have signed in, and the agent can never claim to act for someone who did not. The agent then works inside the user's plan, with what both of them may do:
+
+- the models both the user and the agent may use, in the user's order
+- the lower of the two output limits
+- every budget of both, so each call is charged to the user, the agent and the organization, and either running out stops the call
+
+An agent app that belongs to one organization can only act for users signed in to that organization. An agent app that is not tied to an organization works in the user's organization. Set `actForUsers: false` on an agent to stop it acting for users. If your framework already verified the user's token, pass `actingFor: { claims, token }`, and keep `token` there when the policy reads Kinde billing through the Account API.
+
 ## Denials
 
 | `reason` | `status` | When |
@@ -274,6 +290,7 @@ An agent gets the plan's models narrowed to its own `models`, the lower of the t
 | `model_not_allowed` | 403 | The request asks for a model the caller may not use |
 | `no_plan` | 402 | No plan source matched and there is no fallback plan |
 | `budget_exhausted` | 429 | A budget is used up, or the call's worst case does not fit in what is left |
+| `invalid_delegation` | 403 | The agent may not act for this user: wrong token types, different organizations, or `actForUsers: false` |
 | `entitlements_unavailable` | 503 | Kinde billing could not be reached and there is no recent answer to use |
 
 `ai.toResponse(denied)` turns a denial into a JSON `Response` with that status, the reason and a readable message, plus a `Retry-After` header when the budget resets:
@@ -430,7 +447,7 @@ expect(await ai.decide({ token: outsider }, { model: "anthropic/claude-sonnet-4.
 From `kinde-ai-policy`:
 
 - `createAiPolicy({ policy, issuer, audience, jwks, verify, store, pricing, reservationTtlMs, entitlements, entitlementsCacheMs, entitlementsMaxStaleMs, estimateInputTokens, now })` returns the engine. `verify` replaces the built-in token check with your own, and `entitlements` is required when the policy reads Kinde billing.
-- `ai.decide({ token, claims }, { model, maxOutputTokens })` returns an `Allowed` decision (`plan`, `model`, `models`, `fallbacks`, `maxOutputTokens`, `budgets` with `remaining` and `resetsAt`, `attribution`) or a `Denied` one (`reason`, `status`, `detail`, `retryAt`).
+- `ai.decide({ token, claims, actingFor }, { model, maxOutputTokens })` returns an `Allowed` decision (`plan`, `model`, `models`, `fallbacks`, `maxOutputTokens`, `budgets` with `remaining` and `resetsAt`, `attribution`) or a `Denied` one (`reason`, `status`, `detail`, `retryAt`). A decision for an agent acting for a user also has `actingFor`.
 - `ai.explain(input, request)` returns `{ decision, steps }`.
 - `ai.prepare(decision, request, adapter)` reserves budget and returns `{ url, headers, body, model, fallbacks, maxOutputTokens, reservationId, settle(), release() }`, or a `Denied` decision when the call does not fit.
 - `ai.reserve(decision, { model, inputTokens, maxOutputTokens })` reserves budget for a call you make yourself and returns `{ model, fallbacks, maxOutputTokens, settle(usage), release() }`, or a `Denied` decision.
@@ -477,7 +494,7 @@ From the gateway imports:
 | Portkey adapter with fallback configs and metadata | Implemented, tested against Portkey's open-source gateway |
 | Cloudflare AI Gateway adapter with metadata and dynamic routes | Implemented, tested live through a Cloudflare gateway, with the metadata checked on the gateway's log |
 | Redis and Upstash budget stores | Implemented, tested against a real Redis with ioredis, node-redis and a REST endpoint in Upstash's format, including 200 parallel reservations from three clients against one limit |
-| An agent acting for a user | Planned |
+| An agent acting for a user | Implemented, tested with kinde-testkit user and M2M tokens |
 | Reporting usage to Kinde billing meters | Planned |
 
 ## License

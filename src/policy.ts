@@ -51,6 +51,7 @@ function checkGrant(grant: unknown, i: number, problems: string[]) {
 function checkAgent(agent: unknown, at: string, problems: string[]) {
   if (!isObject(agent)) return void problems.push(`${at} must be an object`);
   if (agent.models !== undefined && !isStringArray(agent.models)) problems.push(`${at}.models must be an array of model names`);
+  if (agent.actForUsers !== undefined && typeof agent.actForUsers !== "boolean") problems.push(`${at}.actForUsers must be true or false`);
   if (agent.maxOutputTokens !== undefined && !isPositiveInt(agent.maxOutputTokens)) problems.push(`${at}.maxOutputTokens must be a positive whole number`);
   checkBudgets(agent.budgets, at, ["agent"], problems);
 }

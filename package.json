@@ -1,6 +1,6 @@
 {
   "name": "kinde-ai-policy",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Decide which AI models, output limits and budgets each Kinde user, organization or agent gets, from their Kinde plan and billing entitlements, and hand the decision to your AI gateway. Reserves budget before the call and settles it after.",
   "type": "module",
   "license": "MIT",

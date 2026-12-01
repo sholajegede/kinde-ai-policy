@@ -10,6 +10,8 @@ export default defineConfig({
     litellm: "src/litellm.ts",
     portkey: "src/portkey.ts",
     cloudflare: "src/cloudflare.ts",
+    "stores/redis": "src/stores/redis.ts",
+    "stores/upstash": "src/stores/upstash.ts",
   },
   format: ["esm", "cjs"],
   dts: true,

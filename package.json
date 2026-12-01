@@ -1,6 +1,6 @@
 {
   "name": "kinde-ai-policy",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Decide which AI models, output limits and budgets each Kinde user, organization or agent gets, from their Kinde plan and billing entitlements, and hand the decision to your AI gateway. Reserves budget before the call and settles it after.",
   "type": "module",
   "license": "MIT",
@@ -31,7 +31,9 @@
     "vercel-ai-gateway",
     "ai-sdk",
     "portkey",
-    "cloudflare-ai-gateway"
+    "cloudflare-ai-gateway",
+    "redis",
+    "upstash"
   ],
   "engines": {
     "node": ">=20"
@@ -123,6 +125,26 @@
         "default": "./dist/cloudflare.cjs"
       }
     },
+    "./stores/redis": {
+      "import": {
+        "types": "./dist/stores/redis.d.ts",
+        "default": "./dist/stores/redis.js"
+      },
+      "require": {
+        "types": "./dist/stores/redis.d.cts",
+        "default": "./dist/stores/redis.cjs"
+      }
+    },
+    "./stores/upstash": {
+      "import": {
+        "types": "./dist/stores/upstash.d.ts",
+        "default": "./dist/stores/upstash.js"
+      },
+      "require": {
+        "types": "./dist/stores/upstash.d.cts",
+        "default": "./dist/stores/upstash.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.cjs",
@@ -136,7 +158,8 @@
     "test:contract": "vitest run test/contract",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
     "test:live": "vitest run test/live",
-    "test:gateways": "vitest run test/local"
+    "test:gateways": "vitest run test/local/litellm.test.ts test/local/portkey.test.ts",
+    "test:redis": "vitest run test/local/redis.test.ts"
   },
   "dependencies": {
     "jose": "^6.2.17"
@@ -148,7 +171,9 @@
     "typescript": "^5.9.3",
     "vitest": "^5.1.1",
     "ai": "^7.0.181",
-    "@portkey-ai/gateway": "^1.15.2"
+    "@portkey-ai/gateway": "^1.15.2",
+    "ioredis": "^5.11.1",
+    "redis": "^5.12.4"
   },
   "peerDependencies": {
     "ai": ">=6"

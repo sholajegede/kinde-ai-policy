@@ -230,7 +230,26 @@ Each call goes through two steps:
 
 USD is counted in millionths of a dollar, so totals do not drift. Prices are in USD per million tokens, the unit gateways publish.
 
-The budget state lives in a store. This release ships `memoryStore()`, the default, which keeps counters in the process. It is right for tests, scripts and a single server. If your app runs on more than one instance, each one would count separately, so wait for the Redis store in a later release or pass your own store that implements `BudgetStore`. A store must check and add every entry of a reservation in one atomic step.
+The budget state lives in a store. `memoryStore()`, the default, keeps counters in the process, which is right for tests, scripts and a single server. When your app runs on more than one server, each would count on its own, so keep budgets in Redis:
+
+```ts
+import Redis from "ioredis";
+import { redisStore } from "kinde-ai-policy/stores/redis";
+
+const ai = createAiPolicy({ policy, pricing, store: redisStore({ client: new Redis(process.env.REDIS_URL!) }) });
+```
+
+`redisStore()` takes an ioredis or node-redis client, or a `send` function for any other client. Every reserve, settle, release and usage read is one Lua script, so it runs as a single atomic step in Redis, and parallel calls from any number of servers cannot spend past a limit. Each key expires a day after its budget's period ends. Every key shares one Redis Cluster hash tag, `{kinde-ai-policy}`, so the store works on Redis Cluster too. Pass `prefix` to change it.
+
+For edge runtimes and serverless functions that cannot hold a Redis connection, `upstashStore()` from `kinde-ai-policy/stores/upstash` runs the same script over Upstash's REST API:
+
+```ts
+import { upstashStore } from "kinde-ai-policy/stores/upstash";
+
+const store = upstashStore({ url: process.env.UPSTASH_REDIS_REST_URL!, token: process.env.UPSTASH_REDIS_REST_TOKEN! });
+```
+
+To keep budgets somewhere else, implement `BudgetStore`. A store must check and add every entry of a reservation in one atomic step.
 
 ## AI agents with M2M tokens
 
@@ -420,7 +439,7 @@ From `kinde-ai-policy`:
 - `principalFromClaims(claims)` turns verified claims into `{ type, subject, orgCode, roles, permissions, scopes, featureFlags, properties }`.
 - `createVerifier({ issuer, audience, jwks })` returns the token check on its own.
 - `kindeManagementApi({ issuer, clientId, clientSecret, audience, fetch, pageSize })` and `kindeAccountApi({ issuer, fetch, pageSize })` read Kinde billing. `KINDE_UNLIMITED` is `2147483647`.
-- `memoryStore()` and the `BudgetStore` interface.
+- `memoryStore()` and the `BudgetStore` interface. From `kinde-ai-policy/stores/redis`: `redisStore({ client | send, prefix })`. From `kinde-ai-policy/stores/upstash`: `upstashStore({ url, token, prefix })`.
 - `estimateInputTokens(request)`, `costMicros(price, input, output)` and `periodWindow(period, date)`.
 - `PolicyConfigError`, with `problems` listing each one.
 
@@ -457,7 +476,7 @@ From the gateway imports:
 | LiteLLM adapter with native fallbacks and reported cost | Implemented, tested against a local LiteLLM proxy |
 | Portkey adapter with fallback configs and metadata | Implemented, tested against Portkey's open-source gateway |
 | Cloudflare AI Gateway adapter with metadata and dynamic routes | Implemented, tested live through a Cloudflare gateway, with the metadata checked on the gateway's log |
-| Redis and Upstash budget stores | Planned |
+| Redis and Upstash budget stores | Implemented, tested against a real Redis with ioredis, node-redis and a REST endpoint in Upstash's format, including 200 parallel reservations from three clients against one limit |
 | An agent acting for a user | Planned |
 | Reporting usage to Kinde billing meters | Planned |
 

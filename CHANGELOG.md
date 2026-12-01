@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Add `redisStore()` in `kinde-ai-policy/stores/redis`, which keeps budgets in Redis so every server counts against the same limits. It takes an ioredis or node-redis client, or a `send` function for any other client.
+- Add `upstashStore()` in `kinde-ai-policy/stores/upstash`, which runs the same store over Upstash's REST API for edge runtimes and serverless functions.
+- Every operation is one Lua script, run with `EVALSHA` and loaded again with `EVAL` if Redis has forgotten it, so reserve, settle, release and usage reads are each atomic. Amounts stay exact above 2^31. Keys expire a day after their period ends, and all keys share one Redis Cluster hash tag.
+- `npm run test:redis` runs the stores against a real Redis server. `npm run test:gateways` now runs only the LiteLLM and Portkey tests.
+
 ## 0.5.0
 
 - Add `kinde-ai-policy/cloudflare` for Cloudflare AI Gateway. Models go to Cloudflare's OpenAI-compatible REST endpoint through your gateway, and `dynamic/<route>` models go to the gateway's `/compat` endpoint, where dynamic routes run.

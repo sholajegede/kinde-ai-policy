@@ -4,6 +4,7 @@ dist
 *.tsbuildinfo
 .DS_Store
 .env*
+!.env.example
 BUILD_PLAN.md
 BUILD_LOG.md
 CLAUDE.md

@@ -1,6 +1,6 @@
 {
   "name": "kinde-ai-policy",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Decide which AI models, output limits and budgets each Kinde user, organization or agent gets, from their Kinde plan and billing entitlements, and hand the decision to your AI gateway. Reserves budget before the call and settles it after.",
   "type": "module",
   "license": "MIT",
@@ -44,6 +44,9 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
+  "bin": {
+    "kinde-ai-policy": "./dist/cli.js"
+  },
   "exports": {
     ".": {
       "import": {
@@ -175,15 +178,19 @@
     "jose": "^6.2.17"
   },
   "devDependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@portkey-ai/gateway": "^1.15.2",
+    "@types/express": "^5.0.6",
     "@types/node": "^22.20.5",
+    "ai": "^7.0.181",
+    "express": "^5.3.0",
+    "hono": "^4.13.23",
+    "ioredis": "^5.11.1",
     "kinde-testkit": "^0.8.0",
+    "redis": "^5.12.4",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.1",
-    "ai": "^7.0.181",
-    "@portkey-ai/gateway": "^1.15.2",
-    "ioredis": "^5.11.1",
-    "redis": "^5.12.4"
+    "vitest": "^5.1.1"
   },
   "peerDependencies": {
     "ai": ">=6"

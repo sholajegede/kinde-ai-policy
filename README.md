@@ -17,6 +17,8 @@ Decide which AI models, output limits and budgets each Kinde user, organization 
 - [AI agents with M2M tokens](#ai-agents-with-m2m-tokens)
 - [Denials](#denials)
 - [Gateways](#gateways)
+- [Examples for Next.js, Hono and Express](#examples-for-nextjs-hono-and-express)
+- [Command line](#command-line)
 - [Test your policy with kinde-testkit](#test-your-policy-with-kinde-testkit)
 - [API](#api)
 - [What this release covers](#what-this-release-covers)
@@ -460,6 +462,62 @@ try {
 
 To write an adapter, implement `GatewayAdapter`: a `render()` that returns `{ url, headers, body }` and a `readUsage()` that returns `{ inputTokens, outputTokens, model, costUsd }`. `chatCompletionsAdapter()` builds the OpenAI-style body for you.
 
+## Examples for Next.js, Hono and Express
+
+The [examples](https://github.com/sholajegede/kinde-ai-policy/tree/main/examples) folder has the same chat endpoint in three frameworks. Each one reads the caller's Kinde access token from the `Authorization` header, decides what the caller gets, calls OpenRouter with the plan's model, fallbacks and output limit, and charges the cost OpenRouter reports to the caller's budgets.
+
+| Example | Endpoint | Run it |
+| --- | --- | --- |
+| [Next.js](https://github.com/sholajegede/kinde-ai-policy/tree/main/examples/nextjs) | `app/api/chat/route.ts` | `npm run dev` |
+| [Hono](https://github.com/sholajegede/kinde-ai-policy/tree/main/examples/hono) | `src/app.ts`, served by `@hono/node-server` | `npm run dev` |
+| [Express](https://github.com/sholajegede/kinde-ai-policy/tree/main/examples/express) | `src/app.ts` | `npm run dev` |
+
+Copy a folder, run `npm install`, copy `.env.example` to `.env` (`.env.local` for Next.js) and fill in your Kinde domain, API audience and OpenRouter key. The endpoint only differs in how each framework reads the request and sends the response, so the same steps fit any other framework.
+
+## Command line
+
+The package installs a `kinde-ai-policy` command. `check` finds every problem in a policy file and exits 1 when there is one, so CI and coding agents can check a policy before it ships:
+
+```bash
+npx kinde-ai-policy check ai-policy.json --pricing pricing.json
+```
+
+```text
+warning: plan "free" has no budget, so its callers can spend without a limit
+ai-policy.json is valid: 2 plans, 1 grant, M2M tokens refused.
+```
+
+`explain` shows what one token gets and why, step by step, and exits 1 when the call is denied:
+
+```bash
+npx kinde-ai-policy explain ai-policy.json --token "$TOKEN" --model anthropic/claude-sonnet-4.5
+```
+
+```text
+Allowed anthropic/claude-sonnet-4.5 for user kp_alice in org_acme.
+
+Steps:
+  1. Decoded the token without verifying it. Pass --issuer and --audience to verify it.
+  2. Caller is user kp_alice in org_acme.
+  3. Plan "pro" comes from feature flag "plan".
+  4. Checked 2 budgets.
+  5. Allowed anthropic/claude-sonnet-4.5 on plan "pro".
+
+Plan:              pro
+Models:            anthropic/claude-sonnet-4.5, openai/gpt-5-mini
+Fallbacks:         openai/gpt-5-mini
+Max output tokens: 8192
+Budgets:
+  org org_acme: $100 a month, resets 2027-01-01T00:00:00.000Z
+  user kp_alice: $20 a month, resets 2027-01-01T00:00:00.000Z
+```
+
+- The policy can be a JSON file, or a JavaScript module whose default export is the policy.
+- Without `--issuer` and `--audience`, the token is decoded and not verified, and the first step says so. With them, or with `KINDE_ISSUER_URL` and `KINDE_AUDIENCE` set, it is verified against your Kinde keys.
+- `--claims` takes claims as a JSON file or inline JSON instead of a token. `--acting-for-token` or `--acting-for-claims` adds the user an agent acts for.
+- When the policy reads Kinde billing, `--billing-plan pro` and `--entitlement ai-output=2048` try values without calling Kinde. Without them, the command reads billing through the Management API with `KINDE_MANAGEMENT_CLIENT_ID` and `KINDE_MANAGEMENT_CLIENT_SECRET`.
+- Budgets start empty, because the command does not read your budget store. Use `--json` for the whole decision as JSON, and `--help` for every option.
+
 ## Test your policy with kinde-testkit
 
 [kinde-testkit](https://www.npmjs.com/package/kinde-testkit) signs real Kinde-shaped tokens, so you can test a policy without a Kinde account or a network:
@@ -499,6 +557,7 @@ From `kinde-ai-policy`:
 - `memoryStore()` and the `BudgetStore` interface. From `kinde-ai-policy/stores/redis`: `redisStore({ client | send, prefix })`. From `kinde-ai-policy/stores/upstash`: `upstashStore({ url, token, prefix })`.
 - `estimateInputTokens(request)`, `costMicros(price, input, output)` and `periodWindow(period, date)`.
 - `PolicyConfigError`, with `problems` listing each one.
+- `runCli(argv, io)` runs the command line tool, and returns its exit code.
 
 From the gateway imports:
 
@@ -538,6 +597,8 @@ From the gateway imports:
 | An agent acting for a user | Implemented, tested with kinde-testkit user and M2M tokens |
 | Reporting usage to Kinde billing meters | Implemented, tested live against a real Kinde business |
 | One OpenRouter key per organization, with its limit from the plan | Implemented, tested live against OpenRouter's key API |
+| `kinde-ai-policy check` and `explain` on the command line | Implemented, tested with kinde-testkit tokens, including verification against its issuer over HTTP |
+| Examples for Next.js, Hono and Express | Each tested end to end against kinde-testkit's issuer and a local OpenAI-compatible provider, and run from the packed package with `next build` and `next start`, `tsx` and Express |
 
 ## License
 

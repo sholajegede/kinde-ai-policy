@@ -1,0 +1,21 @@
+{
+  "name": "kinde-ai-policy-example-nextjs",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "check-policy": "kinde-ai-policy check policy.json"
+  },
+  "dependencies": {
+    "kinde-ai-policy": "^0.9.0",
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3",
+    "@types/react": "^19"
+  }
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Add the `kinde-ai-policy` command. `check <policy>` finds every problem in a policy file, warns about a plan with no budget, an agent model that no plan allows and USD budgets with no prices to check, and checks prices with `--pricing`. It exits 1 when the policy has a problem, for CI and coding agents.
+- `explain <policy> --token <jwt>` shows each step of the decision for one token and what the caller may use, and exits 1 when the call is denied. It verifies the token with `--issuer` and `--audience`, and otherwise decodes it and says the token was not verified. It also takes `--claims`, an agent acting for a user, a model and output limit, Kinde billing values with `--billing-plan` and `--entitlement`, and `--json`.
+- Add `runCli()`, the function behind the command.
+- Add examples for Next.js, Hono and Express in `examples/`. Each is a chat endpoint that decides from the caller's Kinde token, calls OpenRouter and charges the reported cost to the caller's budgets. The test suite runs all three against kinde-testkit's issuer over HTTP.
+
 ## 0.8.0
 
 - Add the `onSettle` option, called once after each call is settled with the decision and what the call used. A failure there goes to `onSettleError` and never undoes the budget charge.

@@ -125,3 +125,30 @@ describe("portkey adapter", () => {
     expect(bare.headers).not.toHaveProperty("x-portkey-metadata");
   });
 });
+
+describe("cloudflare adapter", () => {
+  it("routes a model through the gateway on Cloudflare's REST endpoint, with metadata and no fallback field", async () => {
+    const { cloudflare } = await import("../src/cloudflare.js");
+    const { ai, decision } = await proDecision();
+    const call = await ai.prepare(decision, ask, cloudflare({ accountId: "acc123", apiToken: "cf-token", gatewayId: "kinde-ai-policy" }));
+    if (!call.allowed) throw new Error(call.detail);
+    expect(call.url).toBe("https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1/chat/completions");
+    expect(call.headers).toMatchObject({ authorization: "Bearer cf-token", "cf-aig-gateway-id": "kinde-ai-policy" });
+    expect(JSON.parse(call.headers["cf-aig-metadata"]!)).toEqual({ plan: "pro", org: "org_acme", user: "kp_alice" });
+    expect(call.body).toEqual({ messages: ask.messages, model: SONNET, max_tokens: 8192 });
+  });
+
+  it("sends a dynamic route to the gateway's compat endpoint with cf-aig-authorization", async () => {
+    const { cloudflare } = await import("../src/cloudflare.js");
+    const { createAiPolicy, definePolicy } = await import("../src/index.js");
+    const ai = createAiPolicy({ policy: definePolicy({ plan: { fallback: "p" }, plans: { p: { models: ["dynamic/plan-router"], maxOutputTokens: 100 } } }) });
+    const decision = await ai.decide({ claims: { gty: ["client_credentials"], azp: "bot", org_code: "org_a" } });
+    expect(decision).toMatchObject({ allowed: false, reason: "agent_not_allowed" });
+    const userDecision = await ai.decide({ claims: { sub: "kp_a", org_code: "org_a" } });
+    const call = await ai.prepare(userDecision, ask, cloudflare({ accountId: "acc123", apiToken: "cf-token", gatewayId: "gw", providerKey: "sk-openai" }));
+    if (!call.allowed) throw new Error(call.detail);
+    expect(call.url).toBe("https://gateway.ai.cloudflare.com/v1/acc123/gw/compat/chat/completions");
+    expect(call.headers).toMatchObject({ "cf-aig-authorization": "Bearer cf-token", authorization: "Bearer sk-openai" });
+    expect(call.body.model).toBe("dynamic/plan-router");
+  });
+});

@@ -9,6 +9,7 @@ export default defineConfig({
     "ai-sdk": "src/ai-sdk.ts",
     litellm: "src/litellm.ts",
     portkey: "src/portkey.ts",
+    cloudflare: "src/cloudflare.ts",
   },
   format: ["esm", "cjs"],
   dts: true,

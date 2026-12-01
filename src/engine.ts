@@ -156,9 +156,10 @@ export function createAiPolicy(options: AiPolicyOptions): AiPolicyEngine {
     (options.issuer !== undefined
       ? createVerifier({ issuer: options.issuer, audience: options.audience ?? false, ...(options.jwks ? { jwks: options.jwks } : {}) })
       : undefined);
-  const store = options.store ?? memoryStore();
-  const pricing = options.pricing ?? {};
   const now = options.now ?? (() => new Date());
+  // The default store follows the same clock as decide(), so an injected clock moves both.
+  const store = options.store ?? memoryStore({ now: () => now().getTime() });
+  const pricing = options.pricing ?? {};
   const ttl = options.reservationTtlMs ?? 600_000;
   const estimate = options.estimateInputTokens ?? estimateInputTokens;
   const entitlementSource = options.entitlements;

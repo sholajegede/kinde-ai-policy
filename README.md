@@ -345,6 +345,24 @@ With `target`, the adapter sends the model and its fallbacks as a fallback confi
 
 The adapter also sends `_user`, `plan`, `org` and `agent` in `x-portkey-metadata`, which appear in Portkey's logs and can group Portkey's usage-limit policies (`sendMetadata: false` turns that off). Pass `baseUrl` for the open-source gateway, which needs no `apiKey`.
 
+### Cloudflare AI Gateway
+
+```ts
+import { cloudflare } from "kinde-ai-policy/cloudflare";
+
+const adapter = cloudflare({
+  accountId: process.env.CLOUDFLARE_ACCOUNT_ID!,
+  apiToken: process.env.CLOUDFLARE_API_TOKEN!,
+  gatewayId: "default",
+});
+```
+
+Most models, such as the Workers AI model `@cf/zai-org/glm-4.7-flash` or a third-party model like `openai/gpt-4o-mini`, go to Cloudflare's OpenAI-compatible REST endpoint, routed through your gateway with the `cf-aig-gateway-id` header. A `dynamic/<route>` model goes to the gateway's `/compat` endpoint, where Cloudflare runs dynamic routes, with your token in `cf-aig-authorization`. For a third-party model there without unified billing, pass the provider's key as `providerKey`.
+
+The adapter sends `plan`, `org` and `user` (or `agent`) in `cf-aig-metadata`, and they show on each request in your gateway's logs. A dynamic route can branch on `metadata.plan` to send each plan to different models, and Cloudflare's spend limits can use a metadata key to set a budget per organization or user. Cloudflare has no fallback field on a request, so this adapter sends no fallbacks: put them in a dynamic route.
+
+Cloudflare's response reports token counts, and Workers AI neurons, but no cost in dollars, so `settle()` prices USD budgets from your `pricing`. Token budgets need no prices.
+
 ### Any OpenAI-compatible endpoint
 
 `kinde-ai-policy/openai-compatible` works with any endpoint that speaks the OpenAI chat completions API, such as OpenAI itself. It sets `model`, caps `max_tokens` (or `max_completion_tokens` with `maxTokensField`), sends the user in `user`, and asks streams to include usage in their last chunk. That API has no fallback field, so this adapter sends no fallbacks.
@@ -413,6 +431,7 @@ From the gateway imports:
 - `kinde-ai-policy/ai-sdk`: `aiPolicyMiddleware(ai, decision, { gateway, user, tags, specificationVersion })`, `PolicyDeniedError` and `usageFromAiSdk()`.
 - `kinde-ai-policy/litellm`: `litellm({ baseUrl, apiKey, sendTags, maxTokensField, sendUser, headers })`.
 - `kinde-ai-policy/portkey`: `portkey({ apiKey, baseUrl, target, onStatusCodes, sendMetadata, maxTokensField, headers })`.
+- `kinde-ai-policy/cloudflare`: `cloudflare({ accountId, apiToken, gatewayId, providerKey, sendMetadata, maxTokensField, headers })`.
 - `kinde-ai-policy/openai-compatible`: `openaiCompatible({ baseUrl, apiKey, maxTokensField, sendUser, headers })` and `readOpenAIUsage(response)`.
 
 ## What this release covers
@@ -437,7 +456,7 @@ From the gateway imports:
 | AI SDK middleware for `generateText` and `streamText` | Implemented, tested with AI SDK 7 and live through Vercel AI Gateway |
 | LiteLLM adapter with native fallbacks and reported cost | Implemented, tested against a local LiteLLM proxy |
 | Portkey adapter with fallback configs and metadata | Implemented, tested against Portkey's open-source gateway |
-| Cloudflare AI Gateway adapter | Planned |
+| Cloudflare AI Gateway adapter with metadata and dynamic routes | Implemented, tested live through a Cloudflare gateway, with the metadata checked on the gateway's log |
 | Redis and Upstash budget stores | Planned |
 | An agent acting for a user | Planned |
 | Reporting usage to Kinde billing meters | Planned |

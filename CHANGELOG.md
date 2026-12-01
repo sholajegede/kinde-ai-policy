@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Add `kinde-ai-policy/cloudflare` for Cloudflare AI Gateway. Models go to Cloudflare's OpenAI-compatible REST endpoint through your gateway, and `dynamic/<route>` models go to the gateway's `/compat` endpoint, where dynamic routes run.
+- The adapter sends `plan`, `org` and `user` or `agent` in `cf-aig-metadata`, for dynamic routes, spend limits and the gateway's logs. Cloudflare has no per-request fallback field, so fallbacks belong in a dynamic route.
+- Fix: with a `now` option and no `store`, the default in-memory store now uses that clock too. Before, it used the real clock, so it could drop a counter whose period had ended in real time but not by the injected clock.
+- `npm run test:live` includes a Cloudflare test that calls a Workers AI model through your gateway, with keys from `.env.local`.
+
 ## 0.4.0
 
 - Add `kinde-ai-policy/litellm` for the LiteLLM proxy. It sends fallbacks in the `fallbacks` body field, the user in `user`, and `plan:`, `org:` and `agent:` in `metadata.tags`, and settles the cost LiteLLM reports in the `x-litellm-response-cost` header.

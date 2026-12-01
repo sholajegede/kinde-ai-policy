@@ -11,6 +11,7 @@ Decide which AI models, output limits and budgets each Kinde user, organization 
 - [Quick start](#quick-start)
 - [The policy](#the-policy)
 - [Plans and limits from Kinde billing](#plans-and-limits-from-kinde-billing)
+- [Report usage to Kinde billing](#report-usage-to-kinde-billing)
 - [How a decision is made](#how-a-decision-is-made)
 - [Budgets](#budgets)
 - [AI agents with M2M tokens](#ai-agents-with-m2m-tokens)
@@ -184,6 +185,29 @@ For plans billed to individual users rather than organizations, use `kindeAccoun
 
 To read billing some other way, pass `entitlements: async ({ principal, token }) => ({ orgCode, plans: ["pro"], limits: { ai_monthly_usd: 250 } })`. Return `null` when you cannot answer for that caller.
 
+## Report usage to Kinde billing
+
+To invoice for what each organization used, report every settled call to a metered feature in Kinde billing. Pass `kindeMeter()` as `onSettle`:
+
+```ts
+import { createAiPolicy, kindeMeter } from "kinde-ai-policy";
+
+const ai = createAiPolicy({
+  policy,
+  pricing,
+  onSettle: kindeMeter({
+    issuer: process.env.KINDE_ISSUER_URL!,
+    clientId: process.env.KINDE_M2M_CLIENT_ID!,
+    clientSecret: process.env.KINDE_M2M_CLIENT_SECRET!,
+    featureCode: "ai_tokens",
+  }),
+});
+```
+
+After each call is settled, `kindeMeter()` finds the organization's billing agreement that includes the feature and records the tokens the call used. It always sends `meter_type_code: "delta"`, because Kinde's default, `absolute`, replaces the running total instead of adding to it. To record something else, such as cost in cents, pass `value: (settlement) => settlement.costUsd === null ? null : settlement.costUsd * 100`. Kinde records whole units, so the value is rounded up. Calls without an organization, or without usage, are not recorded. The M2M app needs the `read:organizations`, `read:billing_agreements` and `create:meter_usage` scopes.
+
+`onSettle` runs after the budget is charged, so a failure there never undoes the charge. Errors go to `onSettleError`, which logs them by default. Kinde does not document whether it removes duplicate usage records, so the package reports each call once and does not retry.
+
 ## How a decision is made
 
 `decide()` runs these steps in order and stops at the first denial. `explain()` returns the same decision with each step written out, which helps when a user asks why they got a smaller model.
@@ -352,6 +376,21 @@ try {
 
 The middleware works with `generateText` and `streamText`, and with any provider. Before the call it refuses a model the decision does not allow, caps `maxOutputTokens` and reserves budget. After the call, or when a stream finishes, it settles from the usage the call reports, and if the call fails it returns the reservation. With `gateway: "vercel"` it also sends the fallbacks in `providerOptions.gateway`, and `user: true` and `tags: true` add the paid reporting values described above. It defaults to AI SDK 7. Pass `specificationVersion: "v3"` for AI SDK 6.
 
+OpenRouter can also enforce each organization's budget on its side. `openrouterKeys()` keeps one OpenRouter API key per Kinde organization, with OpenRouter's spending limit set from the plan:
+
+```ts
+import { openrouterKeys, orgKeyLimit } from "kinde-ai-policy/openrouter-keys";
+
+const keys = openrouterKeys({ managementKey: process.env.OPENROUTER_MANAGEMENT_KEY! });
+const limit = orgKeyLimit(decision); // the organization's USD budget, for example { limit: 100, limitReset: "monthly" }
+if (limit) {
+  const orgKey = await keys.ensure(decision.attribution.org!, limit);
+  if (orgKey.created) await saveKey(decision.attribution.org!, orgKey.key!); // OpenRouter shows the key only once
+}
+```
+
+`ensure()` creates the key the first time and returns its secret, which you store. After that it only updates the limit when the plan changes. `setDisabled()` turns a key off, for example when a subscription ends, and `remove()` deletes it. Send each organization's calls with its own key through the `openrouter()` adapter. The package's own budgets still apply, so OpenRouter's limit is a second line of defence.
+
 ### LiteLLM
 
 ```ts
@@ -446,7 +485,7 @@ expect(await ai.decide({ token: outsider }, { model: "anthropic/claude-sonnet-4.
 
 From `kinde-ai-policy`:
 
-- `createAiPolicy({ policy, issuer, audience, jwks, verify, store, pricing, reservationTtlMs, entitlements, entitlementsCacheMs, entitlementsMaxStaleMs, estimateInputTokens, now })` returns the engine. `verify` replaces the built-in token check with your own, and `entitlements` is required when the policy reads Kinde billing.
+- `createAiPolicy({ policy, issuer, audience, jwks, verify, store, pricing, reservationTtlMs, entitlements, entitlementsCacheMs, entitlementsMaxStaleMs, onSettle, onSettleError, estimateInputTokens, now })` returns the engine. `verify` replaces the built-in token check with your own, and `entitlements` is required when the policy reads Kinde billing.
 - `ai.decide({ token, claims, actingFor }, { model, maxOutputTokens })` returns an `Allowed` decision (`plan`, `model`, `models`, `fallbacks`, `maxOutputTokens`, `budgets` with `remaining` and `resetsAt`, `attribution`) or a `Denied` one (`reason`, `status`, `detail`, `retryAt`). A decision for an agent acting for a user also has `actingFor`.
 - `ai.explain(input, request)` returns `{ decision, steps }`.
 - `ai.prepare(decision, request, adapter)` reserves budget and returns `{ url, headers, body, model, fallbacks, maxOutputTokens, reservationId, settle(), release() }`, or a `Denied` decision when the call does not fit.
@@ -455,6 +494,7 @@ From `kinde-ai-policy`:
 - `definePolicy(policy)` checks and freezes a policy. `validatePolicy(policy)` returns the list of problems without throwing.
 - `principalFromClaims(claims)` turns verified claims into `{ type, subject, orgCode, roles, permissions, scopes, featureFlags, properties }`.
 - `createVerifier({ issuer, audience, jwks })` returns the token check on its own.
+- `kindeMeter({ issuer, clientId, clientSecret, featureCode, value })` reports settled usage to Kinde billing, and `kindeManagementClient()` is the Management API client it uses.
 - `kindeManagementApi({ issuer, clientId, clientSecret, audience, fetch, pageSize })` and `kindeAccountApi({ issuer, fetch, pageSize })` read Kinde billing. `KINDE_UNLIMITED` is `2147483647`.
 - `memoryStore()` and the `BudgetStore` interface. From `kinde-ai-policy/stores/redis`: `redisStore({ client | send, prefix })`. From `kinde-ai-policy/stores/upstash`: `upstashStore({ url, token, prefix })`.
 - `estimateInputTokens(request)`, `costMicros(price, input, output)` and `periodWindow(period, date)`.
@@ -463,6 +503,7 @@ From `kinde-ai-policy`:
 From the gateway imports:
 
 - `kinde-ai-policy/openrouter`: `openrouter({ apiKey, baseUrl, app, maxTokensField, sendUser, headers })`.
+- `kinde-ai-policy/openrouter-keys`: `openrouterKeys({ managementKey, namePrefix })` with `ensure()`, `setDisabled()` and `remove()`, and `orgKeyLimit(decision)`.
 - `kinde-ai-policy/vercel`: `vercelGateway({ apiKey, baseUrl, sendTags, maxTokensField, sendUser, headers })`.
 - `kinde-ai-policy/ai-sdk`: `aiPolicyMiddleware(ai, decision, { gateway, user, tags, specificationVersion })`, `PolicyDeniedError` and `usageFromAiSdk()`.
 - `kinde-ai-policy/litellm`: `litellm({ baseUrl, apiKey, sendTags, maxTokensField, sendUser, headers })`.
@@ -495,7 +536,8 @@ From the gateway imports:
 | Cloudflare AI Gateway adapter with metadata and dynamic routes | Implemented, tested live through a Cloudflare gateway, with the metadata checked on the gateway's log |
 | Redis and Upstash budget stores | Implemented, tested against a real Redis with ioredis, node-redis and a REST endpoint in Upstash's format, including 200 parallel reservations from three clients against one limit |
 | An agent acting for a user | Implemented, tested with kinde-testkit user and M2M tokens |
-| Reporting usage to Kinde billing meters | Planned |
+| Reporting usage to Kinde billing meters | Implemented, tested live against a real Kinde business |
+| One OpenRouter key per organization, with its limit from the plan | Implemented, tested live against OpenRouter's key API |
 
 ## License
 

@@ -1,3 +1,4 @@
+import { kindeManagementClient } from "./kinde-management.js";
 import type { Principal } from "./types.js";
 
 /** Kinde reports an unmetered or unlimited feature as this value. */
@@ -20,15 +21,8 @@ export interface EntitlementsContext {
 /** Looks up a caller's Kinde billing plan and limits. Returns null when it cannot look them up for this caller. */
 export type EntitlementsSource = (context: EntitlementsContext) => Promise<Entitlements | null>;
 
-export class EntitlementsError extends Error {
-  readonly status: number | undefined;
-
-  constructor(message: string, status?: number) {
-    super(message);
-    this.name = "EntitlementsError";
-    this.status = status;
-  }
-}
+export { EntitlementsError } from "./errors-kinde.js";
+import { EntitlementsError } from "./errors-kinde.js";
 
 interface AccountPage {
   data?: {
@@ -115,49 +109,10 @@ interface EntitlementsPage {
  * tokens alike, because it only needs the organization code.
  */
 export function kindeManagementApi(options: KindeManagementApiOptions): EntitlementsSource {
-  const issuer = options.issuer.replace(/\/+$/, "");
-  const audience = options.audience ?? `${issuer}/api`;
-  const doFetch = options.fetch ?? fetch;
+  const client = kindeManagementClient(options);
+  const get = client.get;
   const pageSize = options.pageSize ?? 100;
   const maxPages = options.maxPages ?? 20;
-  let cached: { token: string; expiresAt: number } | null = null;
-  let pending: Promise<string> | null = null;
-
-  async function fetchToken(): Promise<string> {
-    const res = await doFetch(`${issuer}/oauth2/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: options.clientId, client_secret: options.clientSecret, audience }),
-    });
-    if (!res.ok) throw new EntitlementsError(`Kinde refused the M2M token for the Management API (${res.status}).`, res.status);
-    const body = (await res.json()) as { access_token?: unknown; expires_in?: unknown };
-    if (typeof body.access_token !== "string") throw new EntitlementsError("Kinde sent no access token for the Management API.");
-    const lifetime = typeof body.expires_in === "number" ? body.expires_in : 3600;
-    cached = { token: body.access_token, expiresAt: Date.now() + Math.max(0, lifetime - 60) * 1000 };
-    return body.access_token;
-  }
-
-  async function token(): Promise<string> {
-    if (cached && cached.expiresAt > Date.now()) return cached.token;
-    pending ??= fetchToken().finally(() => (pending = null));
-    return pending;
-  }
-
-  async function get<T>(path: string): Promise<T> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await doFetch(`${issuer}${path}`, { headers: { authorization: `Bearer ${await token()}`, accept: "application/json" } });
-      if (res.status === 401 && attempt === 0) {
-        cached = null;
-        continue;
-      }
-      if (!res.ok) {
-        const detail = res.status === 403 ? " Check that the M2M app has the read:organizations and read:billing_entitlements scopes." : "";
-        throw new EntitlementsError(`Kinde's Management API answered ${res.status} for ${path.split("?")[0]}.${detail}`, res.status);
-      }
-      return (await res.json()) as T;
-    }
-    throw new EntitlementsError("Kinde's Management API refused a fresh M2M token.", 401);
-  }
 
   return async ({ principal }) => {
     const orgCode = principal.orgCode;

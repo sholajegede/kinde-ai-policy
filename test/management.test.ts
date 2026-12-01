@@ -106,8 +106,8 @@ describe("kindeManagementApi", () => {
     expect(await source()({ principal: user(null) })).toBeNull();
   });
 
-  it("names the missing scope when Kinde answers 403, and refuses a bad client secret", async () => {
-    await expect(source()({ principal: user("org_forbidden") })).rejects.toThrow(/answered 403 for \/api\/v1\/organization\. Check that the M2M app has the read:organizations/);
+  it("passes on Kinde's missing-scope error when it answers 403, and refuses a bad client secret", async () => {
+    await expect(source()({ principal: user("org_forbidden") })).rejects.toThrow(/answered 403 for GET \/api\/v1\/organization\..*SCOPE_MISSING/);
     await expect(source({ clientSecret: "wrong" })({ principal: user("org_11028f68ef58") })).rejects.toThrow(/refused the M2M token for the Management API \(401\)/);
   });
 });

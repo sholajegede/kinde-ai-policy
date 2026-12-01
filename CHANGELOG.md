@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Add the `onSettle` option, called once after each call is settled with the decision and what the call used. A failure there goes to `onSettleError` and never undoes the budget charge.
+- Add `kindeMeter()`, which reports each settled call to a metered feature in Kinde billing. It finds the organization's agreement that includes the feature and records the usage with `meter_type_code: "delta"`, since Kinde's default replaces the running total. The value defaults to the tokens used and can be anything with `value`.
+- Add `kinde-ai-policy/openrouter-keys`. `openrouterKeys()` keeps one OpenRouter key per Kinde organization with OpenRouter's spending limit set from the plan, and `orgKeyLimit()` gives that limit from a decision.
+- Add `kindeManagementClient()`, the Kinde Management API client that `kindeManagementApi()` and `kindeMeter()` share. Management API errors now name the method and include Kinde's own error, such as a missing scope.
+
 ## 0.7.0
 
 - An AI agent can act for a signed-in user with `decide({ token: agentToken, actingFor: { token: userToken } })`. Both tokens are verified. The agent works inside the user's plan, with the models both may use, the lower of the two output limits, and every budget of both, so each call is charged to the user, the agent and the organization.

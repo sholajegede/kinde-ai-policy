@@ -5,6 +5,7 @@ export default defineConfig({
     index: "src/index.ts",
     "openai-compatible": "src/openai-compatible.ts",
     openrouter: "src/openrouter.ts",
+    "openrouter-keys": "src/openrouter-keys.ts",
     vercel: "src/vercel.ts",
     "ai-sdk": "src/ai-sdk.ts",
     litellm: "src/litellm.ts",

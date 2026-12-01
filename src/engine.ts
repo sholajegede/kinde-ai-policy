@@ -33,6 +33,20 @@ export interface AiPolicyOptions {
   entitlementsMaxStaleMs?: number;
   estimateInputTokens?: (request: ChatRequest) => number;
   now?: () => Date;
+  /**
+   * Called once after each call is settled, with what it used. Use it to report usage elsewhere, such as
+   * to Kinde's billing meter with kindeMeter(). It runs after the budget is charged, so a failure here
+   * never undoes the charge.
+   */
+  onSettle?: (event: SettleEvent) => void | Promise<void>;
+  /** Receives an error from onSettle. Defaults to logging it with console.error. */
+  onSettleError?: (error: unknown, event: SettleEvent) => void;
+}
+
+export interface SettleEvent {
+  decision: Allowed;
+  reservationId: string;
+  settlement: Settlement;
 }
 
 export interface DelegatedUser {
@@ -510,7 +524,7 @@ export function createAiPolicy(options: AiPolicyOptions): AiPolicyEngine {
       finished = (async () => {
         if (!usage) {
           await store.settle(reservationId, {});
-          return { model, inputTokens: null, outputTokens: null, costUsd: decision.budgets.some((b) => b.unit === "usd") ? usdMicros / 1e6 : null, charged: "reserved" };
+          return { model, inputTokens: null, outputTokens: null, costUsd: decision.budgets.some((b) => b.unit === "usd") ? usdMicros / 1e6 : null, charged: "reserved" } as Settlement;
         }
         const used = usage.model ?? model;
         const price = pricing[used];
@@ -524,8 +538,18 @@ export function createAiPolicy(options: AiPolicyOptions): AiPolicyEngine {
         for (const b of decision.budgets) spent[b.key] = b.unit === "usd" ? micros : usage.inputTokens + usage.outputTokens;
         await store.settle(reservationId, spent);
         const priced = usage.costUsd !== undefined || Object.keys(pricing).length > 0;
-        return { model: used, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costUsd: priced ? micros / 1e6 : null, charged: "actual" };
-      })();
+        return { model: used, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costUsd: priced ? micros / 1e6 : null, charged: "actual" } as Settlement;
+      })().then(async (settlement) => {
+        if (options.onSettle) {
+          const event = { decision, reservationId, settlement };
+          try {
+            await options.onSettle(event);
+          } catch (error) {
+            (options.onSettleError ?? ((e) => console.error("kinde-ai-policy: onSettle failed:", e)))(error, event);
+          }
+        }
+        return settlement;
+      });
       return finished;
     };
 

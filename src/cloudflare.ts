@@ -19,6 +19,7 @@ export interface CloudflareOptions extends Omit<ChatCompletionsOptions, "baseUrl
 /**
  * Cloudflare AI Gateway. Most models go to Cloudflare's OpenAI-compatible REST endpoint, routed through your gateway
  * with `cf-aig-gateway-id`. A `dynamic/<route>` model goes to the gateway's `/compat` endpoint, where dynamic routes run.
+ * Dynamic routes are experimental: tested offline, not yet through a real route.
  * Cloudflare has no per-request fallback field: fallbacks and plan-based routing belong in a dynamic route, which
  * can read the metadata this adapter sends.
  */

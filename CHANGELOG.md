@@ -1,10 +1,19 @@
 # Changelog
 
+## 1.0.0
+
+- The API is stable. From this release, breaking changes come only in a new major version. The README's Stability section lists what that covers, and what can still change in a minor release.
+- `kindeAccountApi()` and Cloudflare `dynamic/<route>` models are marked experimental, because neither has been tested against the real service yet. The README said the Cloudflare adapter's dynamic routes were tested live, but only plain models were.
+- Add the `OpenRouterKeys` and `KeyLimit` types, so the value `openrouterKeys()` returns has a name.
+- The command's `bin` path no longer starts with `./`, which npm corrected with a warning when 0.9.0 was published.
+- Add a test that fails when an export, entry point or denial status changes, so the 1.x API cannot change by accident.
+- The LiteLLM tests pass against LiteLLM 1.111.1. LiteLLM 1.112.0 answered 500 to a plain chat request sent with curl, without this package, on Python 3.10, so it was not used.
+- Remove `runCli()` from the README and the 0.9.0 entry here. It was named there but never exported, and the command is the supported way to run it.
+
 ## 0.9.0
 
 - Add the `kinde-ai-policy` command. `check <policy>` finds every problem in a policy file, warns about a plan with no budget, an agent model that no plan allows and USD budgets with no prices to check, and checks prices with `--pricing`. It exits 1 when the policy has a problem, for CI and coding agents.
 - `explain <policy> --token <jwt>` shows each step of the decision for one token and what the caller may use, and exits 1 when the call is denied. It verifies the token with `--issuer` and `--audience`, and otherwise decodes it and says the token was not verified. It also takes `--claims`, an agent acting for a user, a model and output limit, Kinde billing values with `--billing-plan` and `--entitlement`, and `--json`.
-- Add `runCli()`, the function behind the command.
 - Add examples for Next.js, Hono and Express in `examples/`. Each is a chat endpoint that decides from the caller's Kinde token, calls OpenRouter and charges the reported cost to the caller's budgets. The test suite runs all three against kinde-testkit's issuer over HTTP.
 
 ## 0.8.0

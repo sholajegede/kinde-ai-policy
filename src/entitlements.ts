@@ -46,6 +46,7 @@ export interface KindeAccountApiOptions {
  * Reads entitlements from Kinde's Account API with the user's own access token.
  * Use it for plans billed to individual users. For plans billed to an organization, Kinde's Account API
  * returned an empty plan in testing, so use kindeManagementApi() instead. M2M tokens cannot use it.
+ * @experimental Tested against kinde-testkit's Account API, not yet against a real user subscription.
  */
 export function kindeAccountApi(options: KindeAccountApiOptions): EntitlementsSource {
   const base = `${options.issuer.replace(/\/+$/, "")}/account_api/v1/entitlements`;

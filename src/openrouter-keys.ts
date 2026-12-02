@@ -20,6 +20,23 @@ export interface OrgKey {
   created: boolean;
 }
 
+/** An OpenRouter key limit in USD, and how often OpenRouter resets it. */
+export interface KeyLimit {
+  limit: number | null;
+  limitReset: "daily" | "weekly" | "monthly" | null;
+}
+
+export interface OpenRouterKeys {
+  /** The name of the organization's key: `<namePrefix>:<orgCode>`. */
+  nameFor(orgCode: string): string;
+  /** Creates the organization's key, or updates its limit to match. Store `key` when `created` is true. */
+  ensure(orgCode: string, limit: KeyLimit): Promise<OrgKey>;
+  /** Turns the organization's key off or back on, for example when its plan ends. */
+  setDisabled(orgCode: string, disabled: boolean): Promise<void>;
+  /** Deletes the organization's key. Returns false when there was none. */
+  remove(orgCode: string): Promise<boolean>;
+}
+
 interface KeyRecord {
   hash?: string;
   name?: string;
@@ -40,7 +57,7 @@ export function orgKeyLimit(decision: Allowed): { limit: number; limitReset: "da
  * Keeps one OpenRouter API key per Kinde organization, with OpenRouter's own spending limit set from the plan,
  * so OpenRouter also refuses calls once the organization's budget is spent. The package's own budgets still apply.
  */
-export function openrouterKeys(options: OpenRouterKeysOptions) {
+export function openrouterKeys(options: OpenRouterKeysOptions): OpenRouterKeys {
   const base = (options.baseUrl ?? "https://openrouter.ai/api/v1").replace(/\/+$/, "");
   const doFetch = options.fetch ?? fetch;
   const prefix = options.namePrefix ?? "kinde-ai-policy";
@@ -82,7 +99,7 @@ export function openrouterKeys(options: OpenRouterKeysOptions) {
     nameFor,
 
     /** Creates the organization's key, or updates its limit to match. Store `key` when `created` is true. */
-    async ensure(orgCode: string, limit: { limit: number | null; limitReset: "daily" | "weekly" | "monthly" | null }): Promise<OrgKey> {
+    async ensure(orgCode: string, limit: KeyLimit): Promise<OrgKey> {
       const existing = await find(orgCode);
       if (!existing) {
         const res = await call<{ data?: KeyRecord; key?: string }>("POST", "/keys", { name: nameFor(orgCode), limit: limit.limit, limit_reset: limit.limitReset });

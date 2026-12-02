@@ -21,6 +21,7 @@ Decide which AI models, output limits and budgets each Kinde user, organization 
 - [Command line](#command-line)
 - [Test your policy with kinde-testkit](#test-your-policy-with-kinde-testkit)
 - [API](#api)
+- [Stability](#stability)
 - [What this release covers](#what-this-release-covers)
 
 ## Why it exists
@@ -183,7 +184,7 @@ How the lookup works:
 - A lookup is reused for 60 seconds per caller (`entitlementsCacheMs`), and parallel calls share one request.
 - If Kinde cannot be reached, the last answer is used for up to an hour (`entitlementsMaxStaleMs`). After that, or with no earlier answer, the call is denied with `entitlements_unavailable` (503) rather than given a plan the organization may not pay for.
 
-For plans billed to individual users rather than organizations, use `kindeAccountApi({ issuer })` instead. It reads Kinde's Account API with the user's own access token, so pass `token` to `decide()` even if you also pass `claims`. Kinde's Account API returned an empty plan for an organization's subscription when this package was tested, which is why organization billing goes through the Management API.
+For plans billed to individual users rather than organizations, use `kindeAccountApi({ issuer })` instead. It is experimental: it is tested against kinde-testkit's Account API, not yet against a real user subscription. It reads Kinde's Account API with the user's own access token, so pass `token` to `decide()` even if you also pass `claims`. Kinde's Account API returned an empty plan for an organization's subscription when this package was tested, which is why organization billing goes through the Management API.
 
 To read billing some other way, pass `entitlements: async ({ principal, token }) => ({ orgCode, plans: ["pro"], limits: { ai_monthly_usd: 250 } })`. Return `null` when you cannot answer for that caller.
 
@@ -434,7 +435,7 @@ const adapter = cloudflare({
 });
 ```
 
-Most models, such as the Workers AI model `@cf/zai-org/glm-4.7-flash` or a third-party model like `openai/gpt-4o-mini`, go to Cloudflare's OpenAI-compatible REST endpoint, routed through your gateway with the `cf-aig-gateway-id` header. A `dynamic/<route>` model goes to the gateway's `/compat` endpoint, where Cloudflare runs dynamic routes, with your token in `cf-aig-authorization`. For a third-party model there without unified billing, pass the provider's key as `providerKey`.
+Most models, such as the Workers AI model `@cf/zai-org/glm-4.7-flash` or a third-party model like `openai/gpt-4o-mini`, go to Cloudflare's OpenAI-compatible REST endpoint, routed through your gateway with the `cf-aig-gateway-id` header. A `dynamic/<route>` model goes to the gateway's `/compat` endpoint, where Cloudflare runs dynamic routes, with your token in `cf-aig-authorization`. Dynamic routes are experimental here: they are tested offline, not yet through a real route. For a third-party model there without unified billing, pass the provider's key as `providerKey`.
 
 The adapter sends `plan`, `org` and `user` (or `agent`) in `cf-aig-metadata`, and they show on each request in your gateway's logs. A dynamic route can branch on `metadata.plan` to send each plan to different models, and Cloudflare's spend limits can use a metadata key to set a budget per organization or user. Cloudflare has no fallback field on a request, so this adapter sends no fallbacks: put them in a dynamic route.
 
@@ -557,7 +558,6 @@ From `kinde-ai-policy`:
 - `memoryStore()` and the `BudgetStore` interface. From `kinde-ai-policy/stores/redis`: `redisStore({ client | send, prefix })`. From `kinde-ai-policy/stores/upstash`: `upstashStore({ url, token, prefix })`.
 - `estimateInputTokens(request)`, `costMicros(price, input, output)` and `periodWindow(period, date)`.
 - `PolicyConfigError`, with `problems` listing each one.
-- `runCli(argv, io)` runs the command line tool, and returns its exit code.
 
 From the gateway imports:
 
@@ -569,6 +569,22 @@ From the gateway imports:
 - `kinde-ai-policy/portkey`: `portkey({ apiKey, baseUrl, target, onStatusCodes, sendMetadata, maxTokensField, headers })`.
 - `kinde-ai-policy/cloudflare`: `cloudflare({ accountId, apiToken, gatewayId, providerKey, sendMetadata, maxTokensField, headers })`.
 - `kinde-ai-policy/openai-compatible`: `openaiCompatible({ baseUrl, apiKey, maxTokensField, sendUser, headers })` and `readOpenAIUsage(response)`.
+
+## Stability
+
+From 1.0.0, kinde-ai-policy follows semantic versioning. A change that breaks any of these comes only in a new major version:
+
+- Every export and option named in [API](#api), and the types they use.
+- The policy format, including `plan.from` sources and `LimitTarget` strings.
+- Denial reasons and their HTTP statuses.
+- The `BudgetStore` interface, the budget key format and the Redis data layout, so an upgrade keeps the budgets already counted.
+- The `check` and `explain` commands, their options, their exit codes and their `--json` output.
+
+These can change in a minor release:
+
+- The text of `explain()` steps, denial `detail` messages, errors and the commands' text output. Read `reason`, `status` and the `--json` fields, not the text.
+- The request an adapter builds, when a gateway or Kinde changes its API, so the adapter keeps working.
+- Anything marked experimental: `kindeAccountApi()` and Cloudflare `dynamic/<route>` models. Each leaves experimental once it is tested against the real service.
 
 ## What this release covers
 
@@ -584,15 +600,16 @@ From the gateway imports:
 | OpenAI-compatible adapter, including streams | Implemented, tested against a local OpenAI-compatible server |
 | `ai.reserve()` for calls you make yourself | Implemented |
 | Plans and limits from Kinde billing for organizations, through the Management API | Implemented, checked against a real Kinde business and tested with the responses it returned |
-| Plans and limits from Kinde billing for users, through the Account API | Implemented, tested against kinde-testkit's Account API over HTTP |
+| Plans and limits from Kinde billing for users, through the Account API | Experimental, tested against kinde-testkit's Account API over HTTP |
 | Kinde billing for M2M agents | Implemented, through the Management API |
 | Limits from Kinde properties | Implemented |
 | OpenRouter adapter with native fallbacks and reported cost | Implemented, tested live against OpenRouter |
 | Vercel AI Gateway adapter with native fallbacks and total debited cost | Implemented, tested live, including a fallback from a missing model |
 | AI SDK middleware for `generateText` and `streamText` | Implemented, tested with AI SDK 7 and live through Vercel AI Gateway |
-| LiteLLM adapter with native fallbacks and reported cost | Implemented, tested against a local LiteLLM proxy |
+| LiteLLM adapter with native fallbacks and reported cost | Implemented, tested against a local LiteLLM proxy, version 1.111.1 |
 | Portkey adapter with fallback configs and metadata | Implemented, tested against Portkey's open-source gateway |
-| Cloudflare AI Gateway adapter with metadata and dynamic routes | Implemented, tested live through a Cloudflare gateway, with the metadata checked on the gateway's log |
+| Cloudflare AI Gateway adapter with metadata | Implemented, tested live through a Cloudflare gateway, with the metadata checked on the gateway's log |
+| Cloudflare dynamic routes (`dynamic/<route>` models) | Experimental, tested offline |
 | Redis and Upstash budget stores | Implemented, tested against a real Redis with ioredis, node-redis and a REST endpoint in Upstash's format, including 200 parallel reservations from three clients against one limit |
 | An agent acting for a user | Implemented, tested with kinde-testkit user and M2M tokens |
 | Reporting usage to Kinde billing meters | Implemented, tested live against a real Kinde business |
